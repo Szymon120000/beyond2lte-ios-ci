@@ -1,0 +1,67 @@
+## @file
+# Six-CPU plain ARM64 XNU loader for beyond2lte UEFI.
+# SPDX-License-Identifier: BSD-2-Clause
+##
+[Defines]
+  INF_VERSION    = 0x0001001B
+  BASE_NAME      = XnuLoader
+  FILE_GUID      = 92742D9E-1A4F-42F8-9DC9-53895297B2F4
+  MODULE_TYPE    = UEFI_APPLICATION
+  VERSION_STRING = 0.1
+  ENTRY_POINT    = UefiMain
+
+[Sources]
+  XnuLoader.c
+  XnuHandoff.S
+  SecondaryEntry.S
+  MachO.c
+  DeviceTree.c
+  RtcTime.c
+  RtcTimeMath.c
+  TouchHandoff.c
+  TouchDiagnostic.h
+  Progress.c
+  Arena.c
+  BootPayload.c
+  BootDevicePath.h
+  BootMetadata.h
+  b2l_power.h
+  b2l_wdt.h
+  b2l_card_args.h
+  b2l_wifi_fw.h
+  CacheEfi.c
+  SdCard.c
+  CacheHfs.c
+  CacheSha.c
+  b2l_cache_core.c
+
+[Packages]
+  MdePkg/MdePkg.dec
+  ArmPkg/ArmPkg.dec
+
+[LibraryClasses]
+  ArmLib
+  BaseLib
+  BaseMemoryLib
+  MemoryAllocationLib
+  UefiApplicationEntryPoint
+  UefiBootServicesTableLib
+  UefiLib
+  DevicePathLib
+  PrintLib
+
+[Protocols]
+  gEfiLoadedImageProtocolGuid
+  gEfiSimpleFileSystemProtocolGuid
+  gEfiGraphicsOutputProtocolGuid
+  gEfiRngProtocolGuid
+  gEfiBlockIoProtocolGuid
+  gEfiDiskIoProtocolGuid
+  gEfiPartitionInfoProtocolGuid
+  gEfiDevicePathProtocolGuid
+
+[Guids]
+  gEfiFileInfoGuid
+
+[BuildOptions]
+  *_*_*_CC_FLAGS = -DB2L_UEFI_BUILD

@@ -1,0 +1,92 @@
+# Reachability (one-hand mode)
+
+iOS installs the Reachability gesture only when
+`+[SBReachabilityManager reachabilitySupported]` is true.  The method asks
+MobileGestalt for `UIReachability`:
+
+```
++[SBReachabilityManager reachabilitySupported]
+    MGCopyAnswer("UIReachability")  ->  useReachability
+    if (!useReachability && !SBReachabilityDomain.allowOnAllDevices)
+        return NO;
+    return !SBAccessibilityDefaults.reallyDisableReachability;
+```
+
+The preference itself, `SBReachabilityEnabled` in `com.apple.springboard`, is
+enabled by default.  The port regenerates the MobileGestalt cache natively
+from `/product`; that 38-entry cache contains `DeviceClass=iPhone`,
+`ProductType=iPhone17,2`, artwork and display values, but **no
+`UIReachability` answer**.  SpringBoard therefore hides
+Settings > Accessibility > Touch > Reachability and never installs the
+bottom-edge swipe, even though the display and touch path handle the gesture.
+
+The MobileGestalt key is the obfuscated `m4UsCAgXhbdnwLebiyKMiw` (the public
+`UIReachability` name).  `scripts/enable-reachability.py` finds
+`com.apple.MobileGestalt.plist` through the HFS+ catalog and adds that answer
+to `CacheExtra`.  It pads the binary plist back to its exact original length
+with a harmless `b2l-padding` string, so no catalog record, extent or block
+count changes.  The plist is the only thing written.
+
+## Use
+
+Phone in TWRP, adb visible, nothing mounted from the iOS userdata:
+
+```sh
+python3 scripts/enable-reachability.py --serial R58M414W7EV            # dry run
+python3 scripts/enable-reachability.py --serial R58M414W7EV --write    # verified write
+```
+
+The tool requires TWRP, root and `ro.product.device=beyond2lte`.  It prints
+the cache file's inode, extents and size, and refuses if the patched plist
+cannot fit in the original file.  `--write` keeps a full copy of the original
+allocation in `out/reachability-<serial>-<time>.bin` and a receipt next to it;
+`--restore RECEIPT` writes the original bytes back.
+
+The answer is read at the next iOS boot.  After booting:
+
+1. Settings > Accessibility > Touch should list **Reachability** and it
+   should be on.
+2. Swipe down from the very bottom edge of the screen (the home-indicator
+   area); the top half of the UI moves down.  Tap the empty area or swipe up
+   to dismiss.
+
+If the row is still missing, the cache was rewritten after the edit; check
+that the receipt's `patched_sha256` is still the file's first `logical`
+bytes.  On 2026-12-06 it was not: see below.
+
+## On-device result: the edit does not persist
+
+The first boot after a verified write (phone 2, `R58M414W7EV`) undid it.
+Read back through TWRP with the phone quiescent:
+
+| | current cache | `...b2l-before-profile-v2.plist` |
+| --- | --- | --- |
+| file id | 512547 | 486199 |
+| created / modified | 2026-12-06T18:10:16Z | 2026-12-06T15:39:44Z |
+| bytes / extents | 8250, `[(5998989,3)]` | 8250, `[(6029464,3)]` |
+| SHA-256 | `0fd3933d…` | `0fd3933d…` |
+| `CacheExtra` | 38 entries, no `m4UsCAgXhbdnwLebiyKMiw` | same |
+
+The patch was written at 18:06:46Z and verified.  At 18:10:16Z, during the
+next boot, the file was written again through HFS+ (the raw-block patch does
+not update the catalog's modification time) and the key was gone.  The
+kernel's one-time transition did not run: the log says
+`B2L PROFILE: MobileGestalt refresh error=0`, not the "backed up" line.
+
+So the cache is not a file the port can edit between boots.  The kernel guard
+only stops *the kernel* from invalidating it once; native MobileGestalt still
+owns the answers and rewrites a cache it considers stale.  The patch tool is
+still a valid way to put an answer in place for a same-boot investigation
+(e.g. from a root shell, with MobileGestalt restarted), but it cannot enable
+Reachability after a reboot.
+
+A fix has to sit above the cache:
+
+- find the `SBReachabilityDomain` defaults key that backs
+  `allowOnAllDevices` and set it in `com.apple.springboard` (the property
+  names and keys are in SpringBoard's cstrings: `allowReachability` maps to
+  `SBReachabilityEnabled`, `reallyDisableReachability` to
+  `SBReallyDisableReachability`), or
+- teach libMobileGestalt/SpringBoard to answer `UIReachability` for this
+  device, in the root image, where a signed-system change already lives.
+
